@@ -88,7 +88,9 @@ pub struct GpuSlot {
     /// PCI vendor ID.
     pub vendor: u32,
     pub address: Option<PciAddress>,
-    /// Built into the processor rather than a separate card.
+    /// Built into the processor and sharing its sensors, rather than a
+    /// separate card. Not set for Apple graphics: they are part of the chip
+    /// too, but come with a power figure and temperature of their own.
     pub integrated: bool,
     pub mode: ModeCell,
     /// Set if the card's load could not be started or stopped working.
@@ -115,7 +117,16 @@ impl Shared {
 /// Drop the calling thread to the lowest scheduling priority so the heater
 /// never starves the desktop or other programs.
 pub fn lower_thread_priority() {
-    #[cfg(unix)]
+    #[cfg(target_os = "macos")]
+    unsafe {
+        // `setpriority` would slow the whole process here, window included.
+        // The Utility and Background classes rank lower still, but let macOS
+        // keep the thread off the performance cores, which would leave most
+        // of the chip cold. -15 is the bottom of the Default class, which is
+        // still above both.
+        libc::pthread_set_qos_class_self_np(libc::qos_class_t::QOS_CLASS_DEFAULT, -15);
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
     unsafe {
         // On Linux, `who == 0` with PRIO_PROCESS applies to the calling thread.
         libc::setpriority(libc::PRIO_PROCESS, 0, 19);

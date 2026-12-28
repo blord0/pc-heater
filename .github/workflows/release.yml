@@ -1,6 +1,6 @@
 name: Release
 
-# Builds the Windows and Linux binaries and attaches them to a GitHub release.
+# Builds the Windows, Linux and macOS versions and attaches them to a GitHub release.
 # Runs when a version tag (v1.2.3) is pushed, or by hand for an existing tag.
 on:
   push:
@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Existing tag to build and release (e.g. v0.1.0)
+        description: Existing tag to build and release (v0.1.1 or later)
         required: true
 
 permissions:
@@ -42,6 +42,10 @@ jobs:
           - os: windows-latest
             built: target/release/pc-heater.exe
             asset: pc-heater-windows-x86_64.exe
+          # The image that runs macOS 27; macos-latest is still on 26.
+          - os: xcode-27
+            built: target/macos/pc-heater-macos-arm64.zip
+            asset: pc-heater-macos-arm64.zip
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -61,7 +65,22 @@ jobs:
         run: rustup update stable && rustup default stable
 
       - name: Build
+        if: runner.os != 'macOS'
         run: cargo build --release --locked
+
+      - name: Build the macOS app
+        if: runner.os == 'macOS'
+        run: bash macos/build-app.sh
+
+      # An unknown option makes the program exit with code 2, which shows that
+      # the packed app is accepted and starts without opening a window.
+      - name: Check that the macOS app starts
+        if: runner.os == 'macOS'
+        run: |
+          ditto -x -k "${{ matrix.built }}" "$RUNNER_TEMP/app"
+          code=0
+          "$RUNNER_TEMP/app/PC Heater.app/Contents/MacOS/pc-heater" --check || code=$?
+          test "$code" -eq 2
 
       - name: Upload to the release
         run: |

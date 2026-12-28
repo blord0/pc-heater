@@ -6,6 +6,8 @@ mod shared;
 mod temps;
 #[cfg(target_os = "linux")]
 mod linsensor;
+#[cfg(target_os = "macos")]
+mod macsensor;
 #[cfg(windows)]
 mod winsensor;
 
@@ -52,6 +54,9 @@ fn main() -> eframe::Result {
         return Ok(());
     }
 
+    #[cfg(target_os = "macos")]
+    macsensor::prevent_app_nap();
+
     let (adapters, slots): (Vec<_>, Vec<_>) = gpu::discover().into_iter().unzip();
     let shared = Arc::new(Shared::new(slots));
     shared.cpu.set(args.cpu);
@@ -65,8 +70,14 @@ fn main() -> eframe::Result {
     }
     temps::spawn(shared.clone());
 
-    let icon = eframe::icon_data::from_png_bytes(include_bytes!("../assets/icon.png"))
-        .expect("bundled icon is a valid PNG");
+    // On macOS an icon set here would replace the sharper one in the app
+    // bundle; an empty one leaves that alone.
+    let icon = if cfg!(target_os = "macos") {
+        egui::IconData::default()
+    } else {
+        eframe::icon_data::from_png_bytes(include_bytes!("../assets/icon.png"))
+            .expect("bundled icon is a valid PNG")
+    };
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("PC Heater")

@@ -19,6 +19,9 @@ In rough priority order.
 ## Still to test
 
 - AMD CPUs and GPUs (no hardware available so far).
+- macOS on a real Mac (no hardware available so far). Check the readings, that
+  CPU Full loads the performance cores, and that the load holds up with the
+  window hidden.
 - Declining the admin prompt on Windows, and the relaunch guard.
 - PawnIO auto-install failing (no internet, or no winget).
 - Long runs: an hour at CPU Full on each OS, to cover the energy counter

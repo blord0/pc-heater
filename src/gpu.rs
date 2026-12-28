@@ -79,10 +79,12 @@ pub fn discover() -> Vec<(wgpu::Adapter, GpuSlot)> {
 
         // Each graphics API lists the same cards again, and they don't
         // describe them identically, so take the cards from one API only:
-        // the native one (DirectX 12 on Windows, Vulkan elsewhere) if it
-        // found any, otherwise whichever did.
+        // the native one (DirectX 12 on Windows, Metal on macOS, Vulkan
+        // elsewhere) if it found any, otherwise whichever did.
         let native = if cfg!(windows) {
             wgpu::Backend::Dx12
+        } else if cfg!(target_os = "macos") {
+            wgpu::Backend::Metal
         } else {
             wgpu::Backend::Vulkan
         };
@@ -120,7 +122,8 @@ pub fn discover() -> Vec<(wgpu::Adapter, GpuSlot)> {
                 name: info.name,
                 vendor: info.vendor,
                 address,
-                integrated: info.device_type == wgpu::DeviceType::IntegratedGpu,
+                integrated: info.device_type == wgpu::DeviceType::IntegratedGpu
+                    && !cfg!(target_os = "macos"),
                 mode: ModeCell::new(),
                 error: std::sync::Mutex::new(None),
             };

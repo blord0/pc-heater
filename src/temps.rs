@@ -1,7 +1,9 @@
 use std::collections::VecDeque;
 use std::sync::Arc;
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+#[cfg(any(windows, target_os = "linux"))]
+use std::time::Instant;
 
 use nvml_wrapper::Nvml;
 use nvml_wrapper::enum_wrappers::device::TemperatureSensor;
@@ -92,11 +94,13 @@ impl Temps {
 
 /// Turns a cumulative hardware energy counter into average watts between
 /// successive readings.
+#[cfg(any(windows, target_os = "linux"))]
 #[derive(Default)]
 pub struct EnergyCounter {
     last: Option<(u64, Instant)>,
 }
 
+#[cfg(any(windows, target_os = "linux"))]
 impl EnergyCounter {
     /// `raw` is the counter value, `wrap` the value at which it rolls over
     /// to zero, and `joules_per_unit` the size of one counter step.
@@ -176,6 +180,9 @@ enum GpuSensor {
     Amd(crate::winsensor::AmdGpu),
     #[cfg(target_os = "linux")]
     Hwmon(crate::linsensor::GpuHwmon),
+    /// Read together with the CPU, into `Sensors::apple`.
+    #[cfg(target_os = "macos")]
+    Apple,
     None,
 }
 
@@ -218,13 +225,19 @@ impl GpuSensor {
         if let Some(hwmon) = slot.address.and_then(crate::linsensor::GpuHwmon::open) {
             return Self::Hwmon(hwmon);
         }
+        // An Apple chip has exactly one GPU.
+        #[cfg(target_os = "macos")]
+        if slots.len() == 1 {
+            return Self::Apple;
+        }
         Self::None
     }
 
     /// Temperature in °C and power in watts.
-    fn read(&self, nvml: Option<&Nvml>) -> (Option<f32>, Option<f32>) {
+    fn read(&self, sensors: &Sensors) -> (Option<f32>, Option<f32>) {
         match self {
             Self::Nvidia(index) => {
+                let nvml = sensors.nvml.as_ref();
                 let Some(device) = nvml.and_then(|nvml| nvml.device_by_index(*index).ok()) else {
                     return (None, None);
                 };
@@ -239,6 +252,11 @@ impl GpuSensor {
             Self::Amd(gpu) => (gpu.read(), gpu.power()),
             #[cfg(target_os = "linux")]
             Self::Hwmon(hwmon) => (hwmon.temp(), hwmon.power()),
+            #[cfg(target_os = "macos")]
+            Self::Apple => {
+                let reading = &sensors.apple.latest;
+                (reading.gpu_temp, reading.gpu_power)
+            }
             Self::None => (None, None),
         }
     }
@@ -253,6 +271,8 @@ struct Sensors {
     cpu_power: crate::linsensor::CpuPower,
     #[cfg(windows)]
     driver_cpu: Option<crate::winsensor::CpuSensor>,
+    #[cfg(target_os = "macos")]
+    apple: crate::macsensor::AppleChip,
     gpus: Vec<GpuSensor>,
     /// Which card, if any, is the Intel graphics built into the processor.
     /// Its power is part of the CPU package figure and gets split out.
@@ -291,6 +311,8 @@ impl Sensors {
             cpu_power: crate::linsensor::CpuPower::open(),
             #[cfg(windows)]
             driver_cpu: crate::winsensor::CpuSensor::open(),
+            #[cfg(target_os = "macos")]
+            apple: crate::macsensor::AppleChip::open(),
         }
     }
 
@@ -301,6 +323,16 @@ impl Sensors {
     }
 
     fn read(&mut self) -> Sample {
+        #[cfg(target_os = "macos")]
+        {
+            self.apple.refresh();
+            // The system's sensors measure something else (the hottest spot,
+            // not the CPU average), so don't fill gaps with them once the
+            // proper reading is known to work.
+            if self.apple.latest.cpu_temp.is_some() {
+                self.components = None;
+            }
+        }
         let cpu_temp = self.driver_cpu_temp().or_else(|| {
             // Only re-read the system's sensors when they are needed.
             if let Some(components) = &mut self.components {
@@ -311,7 +343,7 @@ impl Sensors {
         let mut gpus: Vec<_> = self
             .gpus
             .iter()
-            .map(|sensor| sensor.read(self.nvml.as_ref()))
+            .map(|sensor| sensor.read(self))
             .collect();
         let mut cpu_power = self.cpu_power();
         // The package figure includes the built-in graphics. Where the chip
@@ -367,7 +399,12 @@ impl Sensors {
         self.cpu_power.watts()
     }
 
-    #[cfg(not(any(windows, target_os = "linux")))]
+    #[cfg(target_os = "macos")]
+    fn cpu_power(&mut self) -> Option<f32> {
+        self.apple.latest.cpu_power
+    }
+
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
     fn cpu_power(&mut self) -> Option<f32> {
         None
     }
@@ -414,7 +451,12 @@ impl Sensors {
         self.driver_cpu.as_ref()?.read()
     }
 
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    fn driver_cpu_temp(&self) -> Option<f32> {
+        self.apple.latest.cpu_temp
+    }
+
+    #[cfg(not(any(windows, target_os = "macos")))]
     fn driver_cpu_temp(&self) -> Option<f32> {
         None
     }
@@ -438,7 +480,9 @@ impl Sensors {
     }
 }
 
-/// Whole-package CPU sensors: Intel coretemp, AMD k10temp/zenpower.
+/// Whole-package CPU sensors: Intel coretemp, AMD k10temp/zenpower. "tdie"
+/// also matches the die sensors of Apple chips, used if macmon never gives a
+/// CPU temperature.
 const CPU_PACKAGE_LABELS: &[&str] = &["package", "tctl", "tdie"];
 /// Per-core sensors. Generic ACPI thermal zones are deliberately left out:
 /// on many desktop boards they report a fixed value unrelated to the CPU.

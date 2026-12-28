@@ -27,10 +27,17 @@ Windows (cross-compiled from Linux, needs `mingw-w64` and
 
     cargo build --release --target x86_64-pc-windows-gnu
 
+macOS (on a Mac with Apple silicon and Xcode or its command line tools):
+
+    bash macos/build-app.sh
+
+This makes `target/macos/PC Heater.app` and a zip of it. The app needs macOS 27
+or later; the minimum is set at the top of the script.
+
 ## Releasing
 
-Pushing a version tag builds both binaries on GitHub and attaches them to a
-release for that tag:
+Pushing a version tag builds the Windows, Linux and macOS versions on GitHub
+and attaches them to a release for that tag:
 
     git tag v0.2.0
     git push origin v0.2.0
@@ -42,16 +49,28 @@ release for that tag:
 Both start at Off unless given on the command line. `--gpu` applies to every
 card.
 
+On macOS, options go to the program inside the app:
+
+    "PC Heater.app/Contents/MacOS/pc-heater" --cpu half
+
 For development on Windows, setting the environment variable
 `PC_HEATER_NO_ELEVATE` skips the administrator prompt at startup.
+
+## Opening the app on macOS
+
+The app is not notarized by Apple, so macOS blocks it the first time. Try to
+open it once, then go to System Settings > Privacy & Security and choose
+**Open Anyway**. Or clear the download flag in Terminal:
+
+    xattr -dr com.apple.quarantine "PC Heater.app"
 
 ## Notes
 
 - The GPU load is an off-screen rendering job (blended layers of texture
-  reads and arithmetic) that runs through Vulkan on Linux and DirectX 12 on
-  Windows, so it works on any vendor's card. Windows Task Manager can show
-  well under 100% for it even when the card is at its power limit; go by the
-  power reading.
+  reads and arithmetic) that runs through Vulkan on Linux, DirectX 12 on
+  Windows and Metal on macOS, so it works on any vendor's card. Windows Task
+  Manager can show well under 100% for it even when the card is at its power
+  limit; go by the power reading.
 - Temperature sources:
 
   |            | Linux                         | Windows                          |
@@ -61,6 +80,14 @@ For development on Windows, setting the environment variable
   | NVIDIA GPU | NVIDIA driver                 | NVIDIA driver                    |
   | AMD GPU    | kernel sensors (amdgpu)       | Radeon driver                    |
   | Intel GPU  | kernel sensors (Arc only)     | not available                    |
+
+- On Macs, temperature and power for both the CPU and the GPU come from the
+  chip's own sensors, read through [macmon](https://github.com/vladkens/macmon).
+  No administrator rights are needed. Temperatures are the average over the CPU
+  or GPU sensors. If macmon can't read the CPU temperature at all, the hottest
+  sensor on the chip is shown instead. Apple doesn't document these sensors, so
+  a new chip or macOS version can leave readings missing until macmon supports
+  it.
 
 - Windows has no built-in way to read CPU temperatures, so pc-heater uses the
   [PawnIO](https://github.com/namazso/PawnIO) driver. It asks for

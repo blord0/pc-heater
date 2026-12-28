@@ -1,6 +1,6 @@
 [package]
 name = "pc-heater"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 
 [dependencies]
@@ -14,6 +14,10 @@ libc = "0.2.191"
 
 [target."cfg(windows)".dependencies]
 windows-sys = { version = "0.61.2", features = ["Win32_System_Threading", "Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_IO", "Win32_System_Registry", "Win32_System_LibraryLoader", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Wdk_Graphics_Direct3D"] }
+
+[target."cfg(target_os = \"macos\")".dependencies]
+macmon = { version = "0.13.0", default-features = false }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSObject", "NSProcessInfo", "NSString"] }
 
 [profile.release]
 opt-level = 3
